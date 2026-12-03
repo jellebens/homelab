@@ -10,13 +10,8 @@ k3s_lab_ca_path: /etc/rancher/k3s/lab-root-ca.crt
 # Only TLS trust is configured: no mirrors, and no credentials. Pulls from
 # private projects authenticate with an imagePullSecret in the pod's namespace.
 #
-# `address` is pinned in /etc/hosts. containerd (inside the static k3s binary)
-# uses Go's built-in resolver, which treats every *.local name as mDNS and never
-# sends it to the DNS servers: `lookup harbor.lab.local: no such host`, while
-# glibc tools (getent, curl) on the same node resolve it fine. The /etc/hosts
-# entry is read first and also keeps image pulls independent of the in-cluster
-# DNS (coredns-lab rides on the CNI). Keep it equal to the gateway VIP
-# (gitops .config/lab/gateway.yaml lbipam.cilium.io/ips).
+# The host is resolved through the lab DNS, not pinned anywhere: that needs the
+# nodes to list only lab.local-aware DNS servers (roles/network,
+# network_dns_servers). See README.md, "Name resolution".
 k3s_private_registries:
   - host: harbor.lab.local
-    address: 192.168.50.200

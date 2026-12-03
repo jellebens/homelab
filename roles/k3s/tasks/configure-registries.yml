@@ -23,17 +23,28 @@
     mode: "0644"
   register: k3s_lab_ca
 
-# Go's resolver (containerd) never sends *.local names to DNS; see defaults/main.yml.
-# /etc/hosts is read on every lookup, so this needs no restart.
-- name: Pin the registry addresses in /etc/hosts
+# Registries resolve through the lab DNS (README.md, "Name resolution"). This
+# removes the /etc/hosts pin earlier versions of this role wrote. Run
+# `--tags dns` first, or a node without the pin cannot resolve Harbor.
+- name: Read the node's DNS servers
+  ansible.builtin.command: awk '/^nameserver/ {print $2}' /etc/resolv.conf
+  register: k3s_resolv_nameservers
+  changed_when: false
+
+- name: Refuse to drop the pin while a non-lab DNS server is listed
+  ansible.builtin.assert:
+    that:
+      - k3s_resolv_nameservers.stdout_lines | difference(network_dns_servers) | length == 0
+    fail_msg: >
+      {{ inventory_hostname }} still lists {{ k3s_resolv_nameservers.stdout_lines | join(', ') }}.
+      Run `--tags dns` first (roles/network), or Harbor stops resolving here.
+
+- name: Remove the old registry pin from /etc/hosts
   become: true
   ansible.builtin.blockinfile:
     path: /etc/hosts
     marker: "# {mark} ANSIBLE MANAGED: k3s private registries (roles/k3s)"
-    block: |
-      {% for registry in k3s_private_registries %}
-      {{ registry.address }} {{ registry.host }}
-      {% endfor %}
+    state: absent
 
 - name: Write the k3s registries.yaml
   become: true

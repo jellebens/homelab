@@ -68,7 +68,8 @@ For each entry in `k3s_private_registries` (`defaults/main.yml`) it:
 
 1. copies the lab root CA (`files/lab-root-ca.crt`, the same file as
    `gitops/lab-root-ca.crt`) to `/etc/rancher/k3s/lab-root-ca.crt`;
-2. pins `<address> <host>` in a managed block in `/etc/hosts`;
+2. removes the `/etc/hosts` pin that earlier versions wrote, after checking that
+   the node lists only lab DNS servers (see "Name resolution" below);
 3. writes `/etc/rancher/k3s/registries.yaml` with `configs.<host>.tls.ca_file`;
 4. if the CA or `registries.yaml` changed, restarts k3s (or k3s-agent) **one node
    at a time**. Each restart waits until containerd answers and has rendered
@@ -90,17 +91,33 @@ Add `--limit k3s-node05.local` to try one node first, or `--check --diff` to pre
 **Never run the play untagged** for this. The untagged play includes the network
 role, which reboots every node in parallel.
 
-### Why the /etc/hosts pin
+### Name resolution
 
-containerd runs inside the static k3s binary and uses Go's built-in resolver.
-That resolver treats every `*.local` name as mDNS and never sends it to the DNS
-servers. So `crictl pull harbor.lab.local/...` failed with
-`lookup harbor.lab.local: no such host`, even though `getent` and `curl` on the
-same node (glibc) resolve it through the DS918. Every `*.lab.local` name behaves
-this way for containerd. The pin also keeps image pulls independent of the
-in-cluster DNS, which rides on the CNI (see the 2026-09-10 outage in gitops
-AGENTS.md). **Keep `address` equal to the gateway VIP**
-(`lbipam.cilium.io/ips` in gitops `.config/lab/gateway.yaml`, now `192.168.50.200`).
+containerd resolves `harbor.lab.local` through the lab DNS like everything else.
+Nothing is pinned.
+
+That only works because the nodes list **only** lab.local-aware DNS servers
+(`network_dns_servers` in `roles/network`: the DS918 `.144` and coredns-lab
+`.180`). The static k3s binary is built with **musl**, and its cgo resolver
+(`GODEBUG=netdns=2` prints `hostLookupOrder(harbor.lab.local) = cgo`) asks every
+nameserver in `/etc/resolv.conf` at once and takes the first answer. When the
+router (`.1`) and `1.1.1.1` were listed too, they answered NXDOMAIN in 0-4 ms, as
+fast as `.144` answered correctly, and pulls failed at random with
+`lookup harbor.lab.local: no such host`. glibc tools (`getent`, `dig`, `curl`)
+ask the servers in order, so they always reached `.144` first and looked fine. So
+test with `sudo k3s crictl pull <image>`, never with `getent`.
+
+From 2026-10-08 to 2026-12-03 the role worked around this with a
+`192.168.50.200 harbor.lab.local` pin in `/etc/hosts`. On the three nodes flashed
+with cloud-init `manage_etc_hosts: true` (`k3s-master01`, `k3s-node01`,
+`k3s-node03`), cloud-init rewrote `/etc/hosts` at boot and the pin was lost: at
+the boot of 2026-11-01 on the master, and at the power-cut boot of 2026-12-03 on
+all three (Legion 0.12.2 pods stuck in `ImagePullBackOff` on node01). The role
+now removes that pin, and refuses to while the node still lists a non-lab DNS
+server.
+
+To roll this out: `--tags dns` first (roles/network README), then
+`--tags registries`.
 
 ### Credentials
 
@@ -110,7 +127,8 @@ account, sealed into the namespace that pulls).
 
 ### Adding a registry
 
-Add an entry to `k3s_private_registries` (`host`, `address`) and rerun with
+Add its name to the lab DNS (gitops `coredns-lab` zone), add an entry to
+`k3s_private_registries` (`host`) and rerun with
 `--tags registries`. Its cert must come from the lab CA. Any other CA needs its
 own `ca_file`, which the template does not support yet.
 
