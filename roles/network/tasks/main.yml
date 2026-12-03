@@ -5,6 +5,14 @@
   tags:
     - networking
 
+# DNS on its own, live and without a reboot: `--tags dns` (README.md, "DNS").
+# The untagged run gets the same servers from wired.yml above.
+- name: Configure the nodes' DNS servers
+  import_tasks: dns.yml
+  tags:
+    - never
+    - dns
+
 - name: Configure WiFi
   import_tasks: wifi.yml
   when: disable_wifi | default(false)

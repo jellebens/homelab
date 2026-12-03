@@ -1,0 +1,51 @@
+---
+# Sets the nodes' DNS servers (network_dns_servers) on the wired NetworkManager
+# connection and applies them LIVE with `nmcli device reapply`: no reboot, no
+# link drop. Runs one node at a time and checks each node's /etc/resolv.conf
+# before moving on. Run it alone with `--tags dns` (README.md, "DNS").
+
+- name: Validate networking variables
+  ansible.builtin.assert:
+    that:
+      - static_interface is defined
+      - network_dns_servers | length > 0
+    fail_msg: >
+      Missing networking vars for {{ inventory_hostname }}.
+      Expected: static_interface, network_dns_servers
+
+- name: Get the connection on {{ static_interface }}
+  ansible.builtin.command: nmcli -g GENERAL.CONNECTION device show {{ static_interface }}
+  register: network_dns_connection
+  become: true
+  changed_when: false
+
+- name: Read the connection's current DNS settings
+  ansible.builtin.command: >
+    nmcli -g ipv4.dns,ipv4.dns-search,ipv4.ignore-auto-dns
+    connection show "{{ network_dns_connection.stdout }}"
+  register: network_dns_current
+  become: true
+  changed_when: false
+
+# nmcli -g prints one line per field: "a,b", "search", "yes".
+- name: Set the DNS servers and apply them without a reboot (one node at a time)
+  ansible.builtin.shell: |
+    set -e
+    nmcli connection modify "{{ network_dns_connection.stdout }}" \
+      ipv4.dns "{{ network_dns_servers | join(' ') }}" \
+      ipv4.dns-search "{{ network_dns_search }}" \
+      ipv4.ignore-auto-dns yes
+    nmcli device reapply {{ static_interface }}
+    for i in $(seq 1 15); do
+      [ "$(awk '/^nameserver/ {print $2}' /etc/resolv.conf | paste -sd,)" = "{{ network_dns_servers | join(',') }}" ] && exit 0
+      sleep 2
+    done
+    echo "/etc/resolv.conf did not pick up {{ network_dns_servers | join(',') }}" >&2
+    cat /etc/resolv.conf >&2
+    exit 1
+  become: true
+  throttle: 1
+  any_errors_fatal: true
+  when: >-
+    network_dns_current.stdout_lines !=
+    [network_dns_servers | join(','), network_dns_search, 'yes']

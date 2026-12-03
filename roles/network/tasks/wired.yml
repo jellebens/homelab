@@ -25,10 +25,11 @@
   when: item.split(':')[1] == static_interface
 
 
+# Only lab.local-aware servers: see network_dns_servers in defaults/main.yml.
 - name: Set DNS servers on NetworkManager connection
   ansible.builtin.command: >
     nmcli connection modify "{{ nm_connection_name }}"
-    ipv4.dns "192.168.50.144 192.168.50.1 1.1.1.1"
+    ipv4.dns "{{ network_dns_servers | join(' ') }}"
     ipv4.ignore-auto-dns yes
     ipv4.method auto
   register: nm_modify
@@ -38,7 +39,7 @@
 - name: Set DNS search domain on NetworkManager connection
   ansible.builtin.command: >
     nmcli connection modify "{{ nm_connection_name }}"
-    ipv4.dns-search "local"
+    ipv4.dns-search "{{ network_dns_search }}"
   become: true
   changed_when: true
 

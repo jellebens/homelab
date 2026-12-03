@@ -1,3 +1,17 @@
 #SPDX-License-Identifier: MIT-0
 ---
 # defaults file for roles/network
+
+# The nodes' DNS servers. List ONLY servers that serve the lab.local zone: the
+# DS918 slave (.144) and coredns-lab, the authoritative primary (.180, a Cilium LB
+# VIP). Never add the router (.1) or a public resolver (1.1.1.1): they answer
+# NXDOMAIN for every lab.local name, and k3s (containerd, kubelet) resolves with
+# musl, which asks every listed server AT ONCE and takes the first answer. A fast
+# NXDOMAIN from the router then beats the right answer from .144 and image pulls
+# from harbor.lab.local fail with "no such host" (2026-12-03). Both servers
+# resolve public names too. See README.md, "DNS".
+network_dns_servers:
+  - 192.168.50.144
+  - 192.168.50.180
+
+network_dns_search: local
