@@ -104,9 +104,22 @@ the same marker, into that template (`k3s_cloud_init_hosts_template`). The
 other nodes have no cloud-init and no template, and the task does nothing
 there.
 
-Not every cloud-init node rewrites the file at every boot: on `k3s-node01` the
-module was skipped at that same boot and the pin stayed. The template is
-pinned on all of them all the same.
+Do not rely on a cloud-init node keeping its pin because it kept it once. On
+`k3s-node01` the module was skipped at the boot of 2026-11-01 and the pin stayed,
+but at the power-cut boot of 2026-12-03 all three cloud-init nodes lost it:
+Legion 0.12.2 pods on `k3s-node01` sat in `ImagePullBackOff` with
+`lookup harbor.lab.local: no such host`, while `k3s-node02/04/05` (no cloud-init)
+pulled fine. The /etc/hosts pin had been put back on 2026-11-23, but this fix
+was not merged then, so the templates were still unpinned. The template is pinned on
+all of them.
+
+To check a node, test what containerd sees, not glibc (`getent` resolves the name
+through DNS and looks fine):
+
+```sh
+grep harbor /etc/hosts /etc/cloud/templates/hosts.debian.tmpl
+sudo k3s crictl pull harbor.lab.local/<project>/<repo>:<tag>
+```
 
 ### Why the /etc/hosts pin
 
